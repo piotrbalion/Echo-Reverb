@@ -1,3 +1,6 @@
+#include <algorithm>
+#include <cmath>
+
 namespace audio_plugin {
 PluginProcessor::PluginProcessor()
     : AudioProcessor(
@@ -12,7 +15,7 @@ PluginProcessor::PluginProcessor()
 }
 
 const juce::String PluginProcessor::getName() const {
-  return JUCE_PLUGIN_NAME;
+  return "Echo Reverb";
 }
 
 bool PluginProcessor::acceptsMidi() const {
@@ -68,9 +71,13 @@ void PluginProcessor::changeProgramName(int index,
 }
 
 void PluginProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
-  // Use this method as the place to do any pre-playback
-  // initialisation that you need..
-  juce::ignoreUnused(sampleRate, samplesPerBlock);
+  juce::ignoreUnused(samplesPerBlock);
+  currentSampleRate = sampleRate > 0.0 ? sampleRate : 44100.0;
+
+  const int delayBufferSize = static_cast<int>(std::ceil(maxDelaySeconds * currentSampleRate));
+  delayBuffer.setSize(getTotalNumInputChannels(), delayBufferSize);
+  delayBuffer.clear();
+  writePosition = 0;
 }
 
 void PluginProcessor::releaseResources() {
@@ -102,33 +109,47 @@ bool PluginProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
 }
 
 void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
-                                   juce::MidiBuffer& midiMessages) {
-  juce::ignoreUnused(midiMessages);
+                                             juce::MidiBuffer& midiMessages) {
+    juce::ignoreUnused(midiMessages);
+    juce::ScopedNoDenormals noDenormals;
 
-  juce::ScopedNoDenormals noDenormals;
-  auto totalNumInputChannels = getTotalNumInputChannels();
-  auto totalNumOutputChannels = getTotalNumOutputChannels();
+    const int numChannels =
+        std::min(buffer.getNumChannels(), delayBuffer.getNumChannels());
+    const int numSamples = buffer.getNumSamples();
+    const int delayBufferSize = delayBuffer.getNumSamples();
 
-  // In case we have more outputs than inputs, this code clears any output
-  // channels that didn't contain input data, (because these aren't
-  // guaranteed to be empty - they may contain garbage).
-  // This is here to avoid people getting screaming feedback
-  // when they first compile a plugin, but obviously you don't need to keep
-  // this code if your algorithm always overwrites all the output channels.
-  for (auto i = totalNumInputChannels; i < totalNumOutputChannels; ++i)
-    buffer.clear(i, 0, buffer.getNumSamples());
+    if (delayBufferSize <= 1 || numChannels == 0) {
+        return;
+    }
 
-  // This is the place where you'd normally do the guts of your plugin's
-  // audio processing...
-  // Make sure to reset the state if your inner loop is processing
-  // the samples and the outer loop is handling the channels.
-  // Alternatively, you can process the samples with the channels
-  // interleaved by keeping the same state.
-  for (int channel = 0; channel < totalNumInputChannels; ++channel) {
-    auto* channelData = buffer.getWritePointer(channel);
-    juce::ignoreUnused(channelData);
-    // ..do something to the data...
-  }
+    const int delayInSamples = static_cast<int>((delayMs * 0.001f) * static_cast<float>(currentSampleRate));
+
+    int currentWritePos = writePosition;
+
+    for (int sample = 0; sample < numSamples; sample++) {
+        int readPos = currentWritePos - delayInSamples;
+        if (readPos < 0) {
+            readPos += delayBufferSize;
+        }
+
+        for (int ch = 0; ch < numChannels; ch++) {
+            auto* channelData = buffer.getWritePointer(ch);
+            auto* delayData = delayBuffer.getWritePointer(ch);
+
+            const float drySample = channelData[sample];
+            const float delayedSample = delayData[readPos];
+
+            delayData[currentWritePos] = drySample + (delayedSample * feedback);
+            channelData[sample] = ((1.0f - mix) * drySample) + (mix * delayedSample);
+        }
+
+        currentWritePos++;
+        if (currentWritePos >= delayBufferSize) {
+            currentWritePos = 0;
+        }
+    }
+
+    writePosition = currentWritePos;
 }
 
 bool PluginProcessor::hasEditor() const {

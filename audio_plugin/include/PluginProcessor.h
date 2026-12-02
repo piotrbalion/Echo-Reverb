@@ -34,5 +34,13 @@ public:
 
 private:
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PluginProcessor)
+  juce::AudioBuffer<float> delayBuffer;
+    int writePosition = 0;
+    double currentSampleRate = 44100.0;
+    
+    static constexpr float maxDelaySeconds = 2.0f;
+    static constexpr float delayMs = 250.0f;
+    static constexpr float feedback = 0.35f;
+    static constexpr float mix = 0.5f;
 };
 }  // namespace audio_plugin
