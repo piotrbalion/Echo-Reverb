@@ -1,4 +1,5 @@
 #pragma once
+#include "MultiChannelDelay.h"
 
 namespace audio_plugin {
 class PluginProcessor : public juce::AudioProcessor {
@@ -34,13 +35,12 @@ public:
 
 private:
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PluginProcessor)
-  juce::AudioBuffer<float> delayBuffer;
-    int writePosition = 0;
-    double currentSampleRate = 44100.0;
-    
-    static constexpr float maxDelaySeconds = 2.0f;
-    static constexpr float delayMs = 250.0f;
-    static constexpr float feedback = 0.35f;
-    static constexpr float mix = 0.5f;
+  static constexpr int numDelayChannels = 2;
+  static constexpr int maxDelayTimeMs = 2000;
+  MultiChannelDelay multiDelay;
+  std::vector<float> readFrame;
+  std::vector<float> writeFrame;
+  float feedback = 0.5f;
+  float mix = 0.5f;
 };
 }  // namespace audio_plugin

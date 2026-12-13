@@ -72,12 +72,17 @@ void PluginProcessor::changeProgramName(int index,
 
 void PluginProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
   juce::ignoreUnused(samplesPerBlock);
-  currentSampleRate = sampleRate > 0.0 ? sampleRate : 44100.0;
 
-  const int delayBufferSize = static_cast<int>(std::ceil(maxDelaySeconds * currentSampleRate));
-  delayBuffer.setSize(getTotalNumInputChannels(), delayBufferSize);
-  delayBuffer.clear();
-  writePosition = 0;
+  const std::vector<float> delayTimes {400.0f, 800.0f};
+  multiDelay.prepare(sampleRate, maxDelayTimeMs, numDelayChannels, samplesPerBlock);
+
+  for (int ch = 0; ch < numDelayChannels; ++ch) {
+      multiDelay.setDelayTimeMs(ch, delayTimes[ch]);
+  }
+
+  readFrame.resize(numDelayChannels, 0.0f);
+  writeFrame.resize(numDelayChannels, 0.0f);
+
 }
 
 void PluginProcessor::releaseResources() {
@@ -108,48 +113,53 @@ bool PluginProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
 #endif
 }
 
-void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer,
-                                             juce::MidiBuffer& midiMessages) {
-    juce::ignoreUnused(midiMessages);
-    juce::ScopedNoDenormals noDenormals;
+void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) {
+  juce::ignoreUnused(midiMessages);
+  juce::ScopedNoDenormals noDenormals;
 
-    const int numChannels =
-        std::min(buffer.getNumChannels(), delayBuffer.getNumChannels());
-    const int numSamples = buffer.getNumSamples();
-    const int delayBufferSize = delayBuffer.getNumSamples();
+  const int totalNumInputChannels = getTotalNumInputChannels();
+  const int totalNumOutputChannels = getTotalNumOutputChannels();
+  const int numSamples = buffer.getNumSamples();
 
-    if (delayBufferSize <= 1 || numChannels == 0) {
-        return;
+  // Clear any output channels that didn't contain input data, (because these
+  // aren't guaranteed to be empty - they may contain garbage).
+
+  for (int i = totalNumInputChannels; i < totalNumOutputChannels; ++i) {
+    buffer.clear(i, 0, numSamples);
+  }
+
+  for(int sample = 0; sample < numSamples; ++sample) {
+    multiDelay.readSampleFrame(readFrame);
+
+    const float inL = buffer.getReadPointer(0)[sample];
+    const float inR = buffer.getReadPointer(1)[sample];
+
+    for(int ch = 0; ch < numDelayChannels; ++ch) {
+      const float inSample = ((ch % 2) == 0) ? inL : inR; // Alternate between left and right input channels
+      writeFrame[ch] = inSample + feedback * readFrame[ch]; // Add feedback from the delay line
     }
 
-    const int delayInSamples = static_cast<int>((delayMs * 0.001f) * static_cast<float>(currentSampleRate));
+    multiDelay.writeSampleFrame(writeFrame);
 
-    int currentWritePos = writePosition;
-
-    for (int sample = 0; sample < numSamples; sample++) {
-        int readPos = currentWritePos - delayInSamples;
-        if (readPos < 0) {
-            readPos += delayBufferSize;
-        }
-
-        for (int ch = 0; ch < numChannels; ch++) {
-            auto* channelData = buffer.getWritePointer(ch);
-            auto* delayData = delayBuffer.getWritePointer(ch);
-
-            const float drySample = channelData[sample];
-            const float delayedSample = delayData[readPos];
-
-            delayData[currentWritePos] = drySample + (delayedSample * feedback);
-            channelData[sample] = ((1.0f - mix) * drySample) + (mix * delayedSample);
-        }
-
-        currentWritePos++;
-        if (currentWritePos >= delayBufferSize) {
-            currentWritePos = 0;
-        }
+    float wetL = 0.0f;
+    float wetR = 0.0f;
+    for(int ch = 0; ch < numDelayChannels; ++ch) {
+      if((ch % 2) == 0) {
+        wetL += readFrame[ch];
+      } else {
+        wetR += readFrame[ch];
+      }
     }
 
-    writePosition = currentWritePos;
+    const float scale = 1.0f / static_cast<float> (numDelayChannels / 2); // Scale the wet signal to prevent clipping
+    wetL *= scale;
+    wetR *= scale;
+
+    buffer.setSample(0, sample, inL * (1.0f - mix) + wetL * mix);
+    buffer.setSample(1, sample, inR * (1.0f - mix) + wetR * mix);
+
+  }
+
 }
 
 bool PluginProcessor::hasEditor() const {
