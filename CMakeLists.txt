@@ -150,8 +150,14 @@ target_compile_options(audio_plugin INTERFACE "${PROJECT_WARNINGS_CXX}")
 # We need to link the plugin targets with the module containing our code.
 target_link_libraries(
   AudioPlugin
-  PRIVATE my_company::audio_plugin
-  PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags
+  PRIVATE
+    my_company::audio_plugin
+    juce::juce_dsp
+    GTest::gtest_main
+  PUBLIC
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_lto_flags
+    juce::juce_recommended_warning_flags
 )
 
 # This command allows running tests from the "build" folder (the one where CMake generates the project to).

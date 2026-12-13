@@ -5,7 +5,13 @@ enable_testing()
 add_executable(AudioPluginTest source/AudioProcessorTest.cpp)
 
 # Thanks to the fact that we link against the gtest_main library, we don't have to write the main function ourselves.
-target_link_libraries(AudioPluginTest PRIVATE my_company::audio_plugin GTest::gtest_main)
+target_link_libraries(
+  AudioPluginTest
+  PRIVATE
+    my_company::audio_plugin
+    juce::juce_dsp
+    GTest::gtest_main
+)
 
 # These definitions are recommended by JUCE:
 target_compile_definitions(AudioPluginTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
