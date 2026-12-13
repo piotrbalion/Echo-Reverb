@@ -8,7 +8,8 @@ public:
     ~MultiChannelDelay() = default;
 
     void prepare(double sampleRate, int maxDelayTimeMs, int numChannels, int maxBlockSize);
-    void setDelayTime(int channel, float delayTimeMs);
+    void setDelaySamples(const std::vector<float>& newDelays);
+    void setDelayTimeMs(int channel, float delayTimeMs);
     void readSampleFrame(std::vector<float>& frame);
     void writeSampleFrame(const std::vector<float>& frame);
 
